@@ -12,6 +12,12 @@ env:
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/jetson.yml'
+      - '.github/workflows/bridge.yml'
+      - 'build/**'
   push:
     branches:
       - main
@@ -245,6 +251,7 @@ jobs:
 
 
   publish-jetson-client:
+    if: github.event_name != 'pull_request'
     name: Publish Jetson client release
     needs:
       - build-jetson-arm64
