@@ -24,6 +24,7 @@ on:
       - "build/identity.patch"
       - "build/fonts/**"
       - "build/desktop-ui.patch"
+      - "build/workspace-ui.patch"
       - "build/fanoos.png"
       - "build/fanoos.ico"
       - "build/defaults.py"
@@ -276,7 +277,7 @@ jobs:
 
           - ARM64 Debian package
           - Persian-first UI with real RTL layout
-          - visible ID/Relay server setup on the main screen
+          - network configuration in Settings and a dedicated Fanoos launcher icon
           - compatible with the same Fanoos Desk Server used by Windows clients
 
           Configure ID Server and Relay Server with the public VPS hostname/IP,

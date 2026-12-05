@@ -35,6 +35,7 @@ print('Loaded pinned RustDesk source with Fanoos Desk changes')
 subprocess.run([sys.executable, 'build/redesign.py'], cwd=root, check=True)
 
 subprocess.run(['git', 'apply', 'build/desktop-ui.patch'], cwd=root, check=True)
+subprocess.run(['git', 'apply', 'build/workspace-ui.patch'], cwd=root, check=True)
 shutil.copytree(root/'build/fonts', root/'flutter/assets/fonts', dirs_exist_ok=True)
 common = root/'flutter/lib/common.dart'
 source = common.read_text(encoding='utf-8')

@@ -34,6 +34,7 @@ Section "Fanoos Desk"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\FanoosDesk" "InstallLocation" "$INSTDIR"
   CopyFiles /SILENT "$SYSDIR\RuntimeBroker.exe" "$INSTDIR\RuntimeBroker_fanoosdesk.exe"
   WriteRegStr HKLM "${PACKAGE_KEY}" "BuildDate" "${BUILD_DATE}"
+  WriteRegStr HKLM "${PACKAGE_KEY}" "Publisher" "فناورسازان هوشمند قهستان"
   WriteRegStr HKLM "${PACKAGE_KEY}" "DisplayVersion" "${ENGINE_VERSION} (Fanoos Build ${FANOOS_BUILD})"
   System::Call 'kernel32::SetEnvironmentVariableW(w "FANOOS_NSIS_INSTALL", w "1") i.r0'
   ClearErrors

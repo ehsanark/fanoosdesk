@@ -1,0 +1,594 @@
+diff --git a/build.py b/build.py
+index 7df00f3..70c71f3 100755
+--- a/build.py
++++ b/build.py
+@@ -753,7 +753,7 @@ def build_flutter_deb(version, features):
+     system2(
+         'cp ../res/rustdesk.service tmpdeb/usr/share/rustdesk/files/systemd/')
+     system2(
+-        'cp ../res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/rustdesk.png')
++        'cp ../res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/fanoosdesk.png')
+     system2(
+         'cp ../res/scalable.svg tmpdeb/usr/share/icons/hicolor/scalable/apps/rustdesk.svg')
+     system2(
+@@ -861,7 +861,7 @@ def build_deb_from_folder(version, binary_folder, want_drm=False):
+     system2(
+         'cp ../res/rustdesk.service tmpdeb/usr/share/rustdesk/files/systemd/')
+     system2(
+-        'cp ../res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/rustdesk.png')
++        'cp ../res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/fanoosdesk.png')
+     system2(
+         'cp ../res/scalable.svg tmpdeb/usr/share/icons/hicolor/scalable/apps/rustdesk.svg')
+     system2(
+@@ -1157,7 +1157,7 @@ def main():
+                 system2(
+                     'cp res/rustdesk.service tmpdeb/usr/share/rustdesk/files/systemd/')
+                 system2(
+-                    'cp res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/rustdesk.png')
++                    'cp res/128x128@2x.png tmpdeb/usr/share/icons/hicolor/256x256/apps/fanoosdesk.png')
+                 system2(
+                     'cp res/scalable.svg tmpdeb/usr/share/icons/hicolor/scalable/apps/rustdesk.svg')
+                 system2(
+diff --git a/flutter/lib/common/formatter/id_formatter.dart b/flutter/lib/common/formatter/id_formatter.dart
+index c2329d5..4f4538b 100644
+--- a/flutter/lib/common/formatter/id_formatter.dart
++++ b/flutter/lib/common/formatter/id_formatter.dart
+@@ -34,6 +34,10 @@ class IDTextInputFormatter extends TextInputFormatter {
+ }
+ 
+ String formatID(String id) {
++  id = id.replaceAllMapped(RegExp('[۰-۹٠-٩]'), (match) {
++    final code = match[0]!.codeUnitAt(0);
++    return (code - (code >= 0x06F0 ? 0x06F0 : 0x0660)).toString();
++  });
+   String id2 = id.replaceAll(' ', '');
+   String suffix = '';
+   if (id2.endsWith(r'\r') || id2.endsWith(r'/r')) {
+diff --git a/flutter/lib/desktop/pages/connection_page.dart b/flutter/lib/desktop/pages/connection_page.dart
+index 5570886..f726d4f 100644
+--- a/flutter/lib/desktop/pages/connection_page.dart
++++ b/flutter/lib/desktop/pages/connection_page.dart
+@@ -209,6 +209,128 @@ class _ConnectionPageState extends State<ConnectionPage>
+ 
+   bool isWindowMinimized = false;
+ 
++  static const general = 'عمومی';
++  static const storageKey = 'fanoos-directory-v1';
++  final groups = <String>{general};
++  final membership = <String, String>{};
++  String selectedGroup = general;
++  bool showSources = false;
++
++  void restoreDirectory() {
++    final raw = bind.mainGetLocalOption(key: storageKey);
++    if (raw.isEmpty) return;
++    try {
++      final data = jsonDecode(raw);
++      if (data is! Map) return;
++      final names = data['groups'];
++      if (names is List) groups.addAll(names.whereType<String>());
++      final links = data['devices'];
++      if (links is Map) {
++        for (final entry in links.entries) {
++          if (entry.key is String && groups.contains(entry.value)) {
++            membership[entry.key] = entry.value;
++          }
++        }
++      }
++    } on FormatException {
++      // Retain access to all devices if the stored preference is malformed.
++    }
++  }
++
++  void saveDirectory() {
++    bind.mainSetLocalOption(key: storageKey, value: jsonEncode({
++      'groups': groups.toList(), 'devices': membership,
++    }));
++  }
++
++  Future<void> newGroup([String? device]) async {
++    var name = '';
++    final result = await showDialog<String>(
++      context: context,
++      builder: (dialog) => StatefulBuilder(builder: (_, update) => AlertDialog(
++        title: const Text('ساخت گروه'),
++        content: TextField(autofocus: true, maxLength: 48,
++          decoration: InputDecoration(labelText: 'نام گروه',
++              errorText: groups.contains(name) ? 'نام تکراری است' : null),
++          onChanged: (value) => update(() => name = value.trim())),
++        actions: [
++          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('انصراف')),
++          TextButton(onPressed: name.isEmpty || groups.contains(name) ? null :
++              () => Navigator.pop(dialog, name), child: const Text('ایجاد')),
++        ],
++      )),
++    );
++    if (!mounted || result == null) return;
++    setState(() {
++      groups.add(result);
++      selectedGroup = result;
++      if (device != null) membership[device] = result;
++    });
++    saveDirectory();
++  }
++
++  Future<void> deleteGroup() async {
++    final group = selectedGroup;
++    if (group == general) return;
++    final count = membership.values.where((value) => value == group).length;
++    final confirmed = await showDialog<bool>(context: context,
++      builder: (dialog) => AlertDialog(title: Text('حذف گروه «$group»'),
++        content: Text('$count دستگاه به گروه عمومی منتقل می‌شود.'),
++        actions: [
++          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('انصراف')),
++          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('حذف')),
++        ]));
++    if (!mounted || confirmed != true) return;
++    setState(() {
++      groups.remove(group);
++      membership.removeWhere((_, value) => value == group);
++      selectedGroup = general;
++    });
++    saveDirectory();
++  }
++
++  Widget directory() {
++    final devices = _allPeersLoader.peers.where((peer) =>
++        (membership[peer.id] ?? general) == selectedGroup).toList();
++    return Column(children: [
++      Row(children: [
++        Expanded(child: DropdownButton<String>(isExpanded: true, value: selectedGroup,
++            items: groups.map((name) => DropdownMenuItem(value: name,
++                child: Text(name, overflow: TextOverflow.ellipsis))).toList(),
++            onChanged: (name) { if (name != null) setState(() => selectedGroup = name); })),
++        IconButton(tooltip: 'افزودن گروه', icon: const Icon(Icons.create_new_folder_outlined),
++            onPressed: () => newGroup()),
++        if (selectedGroup != general)
++          IconButton(tooltip: 'حذف گروه', icon: const Icon(Icons.delete_outline), onPressed: deleteGroup),
++      ]),
++      Expanded(child: devices.isEmpty ? const Center(child: Text('این گروه خالی است')) :
++        ListView.separated(itemCount: devices.length,
++          separatorBuilder: (_, __) => const Divider(height: 1),
++          itemBuilder: (_, index) {
++            final peer = devices[index];
++            final label = peer.alias.isEmpty ? peer.hostname : peer.alias;
++            return ListTile(
++              leading: const CircleAvatar(backgroundColor: Color(0xFF006D70),
++                  child: Icon(Icons.badge_outlined, color: Colors.white)),
++              title: Text(label.isEmpty ? 'دستگاه' : label, overflow: TextOverflow.ellipsis),
++              subtitle: Text(formatID(peer.id), textDirection: TextDirection.ltr, textAlign: TextAlign.right),
++              onTap: () => connect(context, peer.id),
++              trailing: PopupMenuButton<String>(tooltip: 'انتقال به گروه',
++                itemBuilder: (_) => [
++                  for (final name in groups)
++                    PopupMenuItem(value: name, enabled: name != selectedGroup, child: Text(name)),
++                  const PopupMenuItem(value: '', child: Text('ساخت گروه جدید')),
++                ],
++                onSelected: (name) {
++                  if (name.isEmpty) { newGroup(peer.id); return; }
++                  setState(() => membership[peer.id] = name);
++                  saveDirectory();
++                }),
++            );
++          })),
++    ]);
++  }
++
+   final AllPeersLoader _allPeersLoader = AllPeersLoader();
+ 
+   // https://github.com/flutter/flutter/issues/157244
+@@ -219,7 +341,11 @@ class _ConnectionPageState extends State<ConnectionPage>
+   @override
+   void initState() {
+     super.initState();
++    restoreDirectory();
+     _allPeersLoader.init(setState);
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (mounted) _allPeersLoader.getAllPeers();
++    });
+     _idFocusNode.addListener(onFocusChanged);
+     if (_idController.text.isEmpty) {
+       WidgetsBinding.instance.addPostFrameCallback((_) async {
+@@ -316,7 +442,12 @@ class _ConnectionPageState extends State<ConnectionPage>
+             ).marginOnly(top: 22),
+             SizedBox(height: 12),
+             Divider().paddingOnly(right: 12),
+-            Expanded(child: PeerTabPage()),
++            Row(children: [
++              const Expanded(child: Text('دستگاه‌ها', style: TextStyle(fontWeight: FontWeight.bold))),
++              TextButton(onPressed: () => setState(() => showSources = !showSources),
++                  child: Text(showSources ? 'بازگشت به گروه‌ها' : 'همهٔ منابع')),
++            ]),
++            Expanded(child: showSources ? PeerTabPage() : directory()),
+           ],
+         ).paddingOnly(left: 12.0)),
+         if (!isOutgoingOnly) const Divider(height: 1),
+diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
+index 9fe82c1..c27d79e 100644
+--- a/flutter/lib/desktop/pages/desktop_home_page.dart
++++ b/flutter/lib/desktop/pages/desktop_home_page.dart
+@@ -32,7 +32,7 @@ class DesktopHomePage extends StatefulWidget {
+   State<DesktopHomePage> createState() => _DesktopHomePageState();
+ }
+ 
+-const borderColor = Color(0xFFAB390F);
++const borderColor = Color(0xFF006D70);
+ 
+ class _DesktopHomePageState extends State<DesktopHomePage>
+     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+@@ -65,9 +65,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+         builder: (context, constraints) {
+           final theme = Theme.of(context);
+           final dark = theme.brightness == Brightness.dark;
+-          final accent = const Color(0xFFAB390F);
+-          final accentSoft =
+-              dark ? const Color(0xFF4A2018) : const Color(0xFFFFF0CA);
++          final accent = const Color(0xFF006D70);
+           final canvas =
+               dark ? const Color(0xFF0B1220) : const Color(0xFFF9F5EE);
+           final surface =
+@@ -99,133 +97,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+             );
+           }
+ 
+-          Widget serverCard() {
+-            return FutureBuilder<String>(
+-              future: bind.mainGetOptions(),
+-              builder: (context, snapshot) {
+-                var config = ServerConfig();
+-                if (snapshot.hasData) {
+-                  try {
+-                    config = ServerConfig.fromOptions(
+-                        jsonDecode(snapshot.data!) as Map<String, dynamic>);
+-                  } catch (_) {}
+-                }
+-                final hasCustomId = config.idServer.trim().isNotEmpty;
+-                final idServer = hasCustomId
+-                    ? config.idServer.trim()
+-                    : '95.38.144.78';
+-                final relayServer = config.relayServer.trim().isNotEmpty
+-                    ? config.relayServer.trim()
+-                    : '95.38.144.78';
+-
+-                return Container(
+-                  padding: const EdgeInsets.all(16),
+-                  decoration: BoxDecoration(
+-                    color: accentSoft,
+-                    borderRadius: BorderRadius.circular(18),
+-                    border: Border.all(color: accent.withOpacity(.22)),
+-                  ),
+-                  child: Column(
+-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+-                    children: [
+-                      Row(
+-                        children: [
+-                          Container(
+-                            width: 42,
+-                            height: 42,
+-                            decoration: BoxDecoration(
+-                              color: accent.withOpacity(.12),
+-                              borderRadius: BorderRadius.circular(13),
+-                            ),
+-                            child: Icon(Icons.dns_rounded, color: accent),
+-                          ),
+-                          const SizedBox(width: 12),
+-                          Expanded(
+-                            child: Column(
+-                              crossAxisAlignment: CrossAxisAlignment.start,
+-                              children: [
+-                                Text(
+-                                  translate('ID/Relay Server'),
+-                                  style: const TextStyle(
+-                                    fontSize: 14,
+-                                    fontWeight: FontWeight.w700,
+-                                  ),
+-                                ),
+-                                const SizedBox(height: 3),
+-                                Text(
+-                                  idServer,
+-                                  maxLines: 1,
+-                                  overflow: TextOverflow.ellipsis,
+-                                  textDirection: TextDirection.ltr,
+-                                  style: TextStyle(fontSize: 13, color: muted),
+-                                ),
+-                              ],
+-                            ),
+-                          ),
+-                          Container(
+-                            padding: const EdgeInsets.symmetric(
+-                                horizontal: 9, vertical: 5),
+-                            decoration: BoxDecoration(
+-                              color: const Color(0xFFFFEDD5),
+-                              borderRadius: BorderRadius.circular(999),
+-                            ),
+-                            child: Text(
+-                              hasCustomId ? 'سفارشی' : 'پیش‌فرض',
+-                              style: TextStyle(
+-                                color: const Color(0xFF9A3412),
+-                                fontSize: 12,
+-                                fontWeight: FontWeight.w700,
+-                              ),
+-                            ),
+-                          ),
+-                        ],
+-                      ),
+-                      ...[
+-                        const SizedBox(height: 12),
+-                        Text(
+-                          [
+-                            'Relay: $relayServer',
+-                            if (config.apiServer.trim().isNotEmpty)
+-                              'API: ${config.apiServer.trim()}',
+-                          ].join('   •   '),
+-                          maxLines: 2,
+-                          overflow: TextOverflow.ellipsis,
+-                          textDirection: TextDirection.ltr,
+-                          style: TextStyle(fontSize: 12, color: muted),
+-                        ),
+-                      ],
+-                      const SizedBox(height: 14),
+-                      SizedBox(
+-                        height: 40,
+-                        child: OutlinedButton.icon(
+-                          onPressed: bind.isDisableSettings()
+-                              ? null
+-                              : () => showServerSettings(
+-                                    gFFI.dialogManager,
+-                                    setState,
+-                                  ),
+-                          icon: const Icon(Icons.tune_rounded, size: 18),
+-                          label: Text(
+-                            hasCustomId
+-                                ? 'ویرایش تنظیمات سرور'
+-                                : 'تنظیمات سرور فانوس',
+-                          ),
+-                          style: OutlinedButton.styleFrom(
+-                            foregroundColor: accent,
+-                            side: BorderSide(color: accent.withOpacity(.38)),
+-                            shape: RoundedRectangleBorder(
+-                              borderRadius: BorderRadius.circular(12),
+-                            ),
+-                          ),
+-                        ),
+-                      ),
+-                    ],
+-                  ),
+-                );
+-              },
+-            );
+-          }
+-
+           final localPanel = panel(
+             SingleChildScrollView(
+               controller: _leftPaneScrollController,
+@@ -244,7 +115,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                           borderRadius: BorderRadius.circular(14),
+                         ),
+                         child: Icon(
+-                          Icons.computer_rounded,
++                          Icons.badge_outlined,
+                           color: accent,
+                           size: 25,
+                         ),
+@@ -272,7 +143,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                     ],
+                   ),
+                   const SizedBox(height: 18),
+-                  serverCard(),
+                   if (!isOutgoingOnly) ...[
+                     const SizedBox(height: 14),
+                     buildPresetPasswordWarning(),
+@@ -300,7 +170,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                   child: Row(
+                     children: [
+                       Icon(
+-                        Icons.send_to_mobile_rounded,
++                        Icons.sensor_door_outlined,
+                         color: accent,
+                         size: 22,
+                       ),
+@@ -330,8 +200,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                 begin: Alignment.topLeft,
+                 end: Alignment.bottomRight,
+                 colors: dark
+-                    ? const [Color(0xFF481124), Color(0xFFAB390F)]
+-                    : const [Color(0xFF672A20), Color(0xFFAB390F)],
++                    ? const [Color(0xFF481124), Color(0xFF006D70)]
++                    : const [Color(0xFF362318), Color(0xFF006D70)],
+               ),
+               borderRadius: BorderRadius.circular(22),
+               boxShadow: const [
+@@ -363,7 +233,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                     crossAxisAlignment: CrossAxisAlignment.start,
+                     children: [
+                       Text(
+-                        'فانوس دسک',
++                        'فانوس دسک  |  میز اتصال',
+                         style: TextStyle(
+                           color: Colors.white,
+                           fontSize: 22,
+@@ -372,7 +242,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                       ),
+                       SizedBox(height: 3),
+                       Text(
+-                        'FANOOS DESK  •  دسترسی امن از راه دور',
++                        'فناورسازان هوشمند قهستان',
+                         style: TextStyle(
+                           color: Color(0xFFFFE2A0),
+                           fontSize: 11,
+@@ -400,10 +270,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+           Widget content;
+           if (isIncomingOnly) {
+             content = localPanel;
+-          } else if (constraints.maxWidth < 860) {
++          } else if (isOutgoingOnly) {
++            content = remotePanel;
++          } else if (constraints.maxWidth < 760) {
+             content = Column(
+               children: [
+-                SizedBox(height: 360, child: localPanel),
++                SizedBox(height: constraints.maxHeight * .28, child: localPanel),
+                 const SizedBox(height: 14),
+                 Expanded(child: remotePanel),
+               ],
+@@ -412,13 +284,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+             content = Row(
+               crossAxisAlignment: CrossAxisAlignment.stretch,
+               children: [
+-                SizedBox(width: 340, child: localPanel),
+-                const SizedBox(width: 14),
+                 Expanded(child: remotePanel),
++                const SizedBox(width: 14),
++                SizedBox(width: 275, child: localPanel),
+               ],
+             );
+           }
+ 
++          if (constraints.maxWidth >= 1000) {
++            return ColoredBox(color: canvas, child: Row(children: [
++              Container(width: 108, color: const Color(0xFF35241C),
++                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 6),
++                child: Column(children: [
++                  Image.asset('assets/icon.png', width: 64, height: 64),
++                  const Text('فانوس دسک', style: TextStyle(color: Colors.white)),
++                  const Divider(color: Color(0xFF986442)),
++                  const Icon(Icons.home_rounded, color: Color(0xFFFF9C41)),
++                  const Text('میز اتصال', style: TextStyle(color: Colors.white)),
++                  if (!bind.isDisableSettings()) TextButton(
++                    onPressed: DesktopTabPage.onAddSetting,
++                    child: const Text('تنظیمات', style: TextStyle(color: Colors.white))),
++                  const Spacer(),
++                  const Text('فناورسازان هوشمند قهستان', textAlign: TextAlign.center,
++                      style: TextStyle(color: Color(0xFFFFD8AB), fontSize: 11)),
++                ])),
++              Expanded(child: Padding(padding: const EdgeInsets.all(16), child: content)),
++            ]));
++          }
++
+           return ColoredBox(
+             color: canvas,
+             child: Padding(
+diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
+index 846e68b..d278387 100644
+--- a/flutter/lib/desktop/pages/desktop_setting_page.dart
++++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
+@@ -36,7 +36,7 @@ const double _kRadioLeftMargin = 10;
+ const double _kListViewBottomMargin = 15;
+ const double _kTitleFontSize = 20;
+ const double _kContentFontSize = 15;
+-const Color _accentColor = MyTheme.accent;
++const Color _accentColor = Color(0xFF078487);
+ const String _kSettingPageControllerTag = 'settingPageController';
+ const String _kSettingPageTabKeyTag = 'settingPageTabKey';
+ 
+@@ -305,7 +305,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+   Widget _header(BuildContext context) {
+     final settingsText = Text(
+       translate('Settings'),
+-      textAlign: TextAlign.left,
++      textAlign: TextAlign.start,
+       style: const TextStyle(
+         color: _accentColor,
+         fontSize: _kTitleFontSize,
+diff --git a/flutter/lib/desktop/widgets/remote_toolbar.dart b/flutter/lib/desktop/widgets/remote_toolbar.dart
+index 19b3fa9..9e04d09 100644
+--- a/flutter/lib/desktop/widgets/remote_toolbar.dart
++++ b/flutter/lib/desktop/widgets/remote_toolbar.dart
+@@ -802,6 +802,11 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
+   Widget _buildToolbar(
+       BuildContext context, _ToolbarEdge edge, bool isHorizontal) {
+     final List<Widget> toolbarItems = [];
++    toolbarItems.add(Tooltip(
++      message: 'فانوس دسک • ${widget.id}',
++      child: Padding(padding: const EdgeInsets.all(4),
++          child: Image.asset('assets/icon.png', width: 24, height: 24)),
++    ));
+     toolbarItems.add(_PinMenu(state: widget.state));
+     toolbarItems.add(Obx(() {
+       final privacyModeState = PrivacyModeState.find(widget.id);
+diff --git a/flutter/lib/mobile/widgets/dialog.dart b/flutter/lib/mobile/widgets/dialog.dart
+index c1851e4..532b7c2 100644
+--- a/flutter/lib/mobile/widgets/dialog.dart
++++ b/flutter/lib/mobile/widgets/dialog.dart
+@@ -173,7 +173,11 @@ void showServerSettingsWithValue(
+                         relayServerMsg.value),
+                     SizedBox(height: 8),
+                   ],
+-                  buildField(
++                  ExpansionTile(
++                    title: const Text('تنظیمات پیشرفته'),
++                    initiallyExpanded: apiServerMsg.value.isNotEmpty,
++                    maintainState: true,
++                    children: [buildField(
+                     translate('API Server'),
+                     apiCtrl,
+                     apiServerMsg.value,
+@@ -189,6 +193,8 @@ void showServerSettingsWithValue(
+                   ),
+                   SizedBox(height: 8),
+                   buildField('Key', keyCtrl, ''),
++                    ],
++                  ),
+                   if (isInProgress)
+                     Padding(
+                       padding: EdgeInsets.only(top: 8),
+@@ -229,6 +235,7 @@ TextFormField serverSettingsTextFormField({
+   EdgeInsetsGeometry? contentPadding,
+ }) {
+   return TextFormField(
++    textDirection: TextDirection.ltr,
+     controller: controller,
+     decoration: InputDecoration(
+       labelText: showLabelText ? label : null,
+diff --git a/flutter/linux/my_application.cc b/flutter/linux/my_application.cc
+index cee44d8..13a48b5 100644
+--- a/flutter/linux/my_application.cc
++++ b/flutter/linux/my_application.cc
+@@ -116,7 +116,7 @@ static void my_application_activate(GApplication* application) {
+   GtkIconTheme* theme = gtk_icon_theme_get_default();
+   gint icons[4] = {256, 128, 64, 32};
+   for (int i = 0; i < 4; i++) {
+-    GdkPixbuf* icon = gtk_icon_theme_load_icon(theme, "rustdesk", icons[i], GTK_ICON_LOOKUP_NO_SVG, NULL);
++    GdkPixbuf* icon = gtk_icon_theme_load_icon(theme, "fanoosdesk", icons[i], GTK_ICON_LOOKUP_NO_SVG, NULL);
+     if (icon != nullptr) {
+       gtk_window_set_icon(window, icon);
+     }
+diff --git a/flutter/windows/runner/Runner.rc b/flutter/windows/runner/Runner.rc
+index 2a334a9..089f0e8 100644
+--- a/flutter/windows/runner/Runner.rc
++++ b/flutter/windows/runner/Runner.rc
+@@ -89,7 +89,7 @@ BEGIN
+     BEGIN
+         BLOCK "040904e4"
+         BEGIN
+-            VALUE "CompanyName", "Purslane Tech Pte. Ltd." "\0"
++            VALUE "CompanyName", "فناورسازان هوشمند قهستان" "\0"
+             VALUE "FileDescription", "Fanoos Desk Remote Desktop" "\0"
+             VALUE "FileVersion", VERSION_AS_STRING "\0"
+             VALUE "InternalName", "rustdesk" "\0"
+diff --git a/res/rustdesk-link.desktop b/res/rustdesk-link.desktop
+index 471d120..0952e58 100644
+--- a/res/rustdesk-link.desktop
++++ b/res/rustdesk-link.desktop
+@@ -5,7 +5,7 @@ NoDisplay=true
+ MimeType=x-scheme-handler/rustdesk;
+ TryExec=rustdesk
+ Exec=rustdesk %u
+-Icon=rustdesk
++Icon=fanoosdesk
+ Terminal=false
+ Type=Application
+ StartupNotify=false
+diff --git a/res/rustdesk.desktop b/res/rustdesk.desktop
+index 2f0c659..413d4ec 100644
+--- a/res/rustdesk.desktop
++++ b/res/rustdesk.desktop
+@@ -4,7 +4,7 @@ Name[fa]=فانوس دسک
+ GenericName=Remote Desktop
+ Comment=Remote Desktop
+ Exec=rustdesk %u
+-Icon=rustdesk
++Icon=fanoosdesk
+ Terminal=false
+ Type=Application
+ StartupNotify=true
