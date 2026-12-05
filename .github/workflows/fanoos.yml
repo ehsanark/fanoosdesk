@@ -18,6 +18,7 @@ permissions:
       - 'build/identity.patch'
       - "build/fonts/**"
       - "build/desktop-ui.patch"
+      - "build/workspace-ui.patch"
       - "build/fanoos.png"
       - "build/fanoos.ico"
       - "build/defaults.py"
@@ -38,6 +39,7 @@ permissions:
       - 'build/identity.patch'
       - "build/fonts/**"
       - "build/desktop-ui.patch"
+      - "build/workspace-ui.patch"
       - "build/fanoos.png"
       - "build/fanoos.ico"
       - "build/defaults.py"
@@ -145,7 +147,7 @@ jobs:
           Fanoos Desk Windows Client
 
           - Persian-first UI with real RTL layout
-          - visible server status and server setup on the main page
+          - network configuration in Settings and local device groups
           - ID Server / Relay Server / API Server / Key configuration
           - server addresses stay LTR inside the Persian UI
           - responsive Fanoos Desk desktop dashboard

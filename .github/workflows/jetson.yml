@@ -12,6 +12,12 @@ env:
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/jetson.yml'
+      - '.github/workflows/bridge.yml'
+      - 'build/**'
   push:
     branches:
       - main
@@ -24,6 +30,7 @@ on:
       - "build/identity.patch"
       - "build/fonts/**"
       - "build/desktop-ui.patch"
+      - "build/workspace-ui.patch"
       - "build/fanoos.png"
       - "build/fanoos.ico"
       - "build/defaults.py"
@@ -244,6 +251,7 @@ jobs:
 
 
   publish-jetson-client:
+    if: github.event_name != 'pull_request'
     name: Publish Jetson client release
     needs:
       - build-jetson-arm64
@@ -276,7 +284,7 @@ jobs:
 
           - ARM64 Debian package
           - Persian-first UI with real RTL layout
-          - visible ID/Relay server setup on the main screen
+          - network configuration in Settings and a dedicated Fanoos launcher icon
           - compatible with the same Fanoos Desk Server used by Windows clients
 
           Configure ID Server and Relay Server with the public VPS hostname/IP,
