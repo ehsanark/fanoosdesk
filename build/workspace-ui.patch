@@ -45,24 +45,42 @@ index c2329d5..4f4538b 100644
    String suffix = '';
    if (id2.endsWith(r'\r') || id2.endsWith(r'/r')) {
 diff --git a/flutter/lib/common/widgets/autocomplete.dart b/flutter/lib/common/widgets/autocomplete.dart
-index c08ec04..fc917c0 100644
+index c08ec04..7132099 100644
 --- a/flutter/lib/common/widgets/autocomplete.dart
 +++ b/flutter/lib/common/widgets/autocomplete.dart
-@@ -103,6 +103,7 @@ class AllPeersLoader {
+@@ -103,6 +103,8 @@ class AllPeersLoader {
    DateTime _lastQueryOnlineTime = DateTime.fromMillisecondsSinceEpoch(0);
    Timer? _queryOnlineTimer;
    List<Peer> _lastQueryOnlineOptions = const [];
-+  final Map<String, bool> directoryPresence = {};
++  final Map<String, bool?> directoryPresence = {};
++  final Map<String, DateTime> directoryUpdated = {};
    Set<String> _lastOnlineIds = {};
    Set<String> _lastOfflineIds = {};
    final Future<void> Function(List<String> ids) _queryOnlines;
-@@ -199,9 +200,18 @@ class AllPeersLoader {
+@@ -110,7 +112,8 @@ class AllPeersLoader {
+   void Function(VoidCallback)? _setState;
+   bool _isCleared = false;
+ 
+-  final String _listenerKey = 'AllPeersLoader';
++  static int _nextListener = 0;
++  final String _listenerKey = 'AllPeersLoader-${_nextListener++}';
+   static const String _cbQueryOnlines = 'callback_query_onlines';
+   static const Duration _queryOnlineInterval = Duration(seconds: 5);
+   static const Duration _defaultQueryOnlineDebounce =
+@@ -199,9 +202,25 @@ class AllPeersLoader {
      }
      _lastOnlineIds = _splitPeerIds(evt['onlines']);
      _lastOfflineIds = _splitPeerIds(evt['offlines']);
++    final now = DateTime.now();
 +    var presenceChanged = false;
++    for (final id in _splitPeerIds(evt['unknown'])) {
++      directoryPresence[id] = null;
++      directoryUpdated[id] = now;
++      presenceChanged = true;
++    }
 +    for (final online in [false, true]) {
 +      for (final id in online ? _lastOnlineIds : _lastOfflineIds) {
++        directoryUpdated[id] = now;
 +        if (directoryPresence[id] != online) {
 +          directoryPresence[id] = online;
 +          presenceChanged = true;
@@ -95,7 +113,7 @@ index d45c794..9802041 100644
        (await _buildMenuItems(context))
            .map((e) => e.build(
 diff --git a/flutter/lib/desktop/pages/connection_page.dart b/flutter/lib/desktop/pages/connection_page.dart
-index 5570886..d3a678c 100644
+index 5570886..eb19e7d 100644
 --- a/flutter/lib/desktop/pages/connection_page.dart
 +++ b/flutter/lib/desktop/pages/connection_page.dart
 @@ -17,6 +17,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
@@ -116,7 +134,7 @@ index 5570886..d3a678c 100644
  
    @override
    State<ConnectionPage> createState() => _ConnectionPageState();
-@@ -209,6 +211,182 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -209,6 +211,188 @@ class _ConnectionPageState extends State<ConnectionPage>
  
    bool isWindowMinimized = false;
  
@@ -207,7 +225,10 @@ index 5570886..d3a678c 100644
 +        selectedGroup == general || membership[p.id] == selectedGroup).toList();
 +    if (peers.isEmpty || showSources) return;
 +    if (presenceOffset >= peers.length) presenceOffset = 0;
-+    _allPeersLoader.queryOnlines(peers.skip(presenceOffset).take(20));
++    final ids = peers.skip(presenceOffset).take(20).map((p) => p.id).toList();
++    // Directory polling must not share the autocomplete debounce timer.
++    bind.queryOnlines(ids: ids);
++    setState(() {});
 +    presenceOffset += 20;
 +  }
 +
@@ -247,7 +268,10 @@ index 5570886..d3a678c 100644
 +            final peer = devices[index];
 +            final label = peer.alias.isEmpty ? peer.hostname : peer.alias;
 +            final group = membership[peer.id] ?? general;
-+            final online = _allPeersLoader.directoryPresence[peer.id];
++            final updated = _allPeersLoader.directoryUpdated[peer.id];
++            final maxAge = Duration(seconds: 18 + 6 * ((devices.length + 19) ~/ 20));
++            final online = updated != null && DateTime.now().difference(updated) <= maxAge
++                ? _allPeersLoader.directoryPresence[peer.id] : null;
 +            final stateColor = online == null ? Colors.grey :
 +                online ? const Color(0xFF218344) : const Color(0xFFC53A30);
 +            return Card(
@@ -265,7 +289,7 @@ index 5570886..d3a678c 100644
 +                subtitle: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center,
 +                  children: [Text(formatID(peer.id), textDirection: TextDirection.ltr, style: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13)),
 +                    Text(group), Icon(Icons.circle, size: 10, color: stateColor),
-+                    Text(online == null ? 'در انتظار وضعیت' : online ? 'آنلاین' : 'آفلاین')]),
++                    Text(online == null ? (updated == null ? 'در انتظار وضعیت' : 'وضعیت نامشخص') : online ? 'آنلاین' : 'آفلاین')]),
 +                onTap: () => connect(context, peer.id),
 +                trailing: Builder(builder: (anchor) => IconButton(
 +                  tooltip: 'گزینه‌های دستگاه', icon: const Icon(Icons.more_vert),
@@ -299,7 +323,7 @@ index 5570886..d3a678c 100644
    final AllPeersLoader _allPeersLoader = AllPeersLoader();
  
    // https://github.com/flutter/flutter/issues/157244
-@@ -219,7 +397,14 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -219,7 +403,14 @@ class _ConnectionPageState extends State<ConnectionPage>
    @override
    void initState() {
      super.initState();
@@ -314,7 +338,7 @@ index 5570886..d3a678c 100644
      _idFocusNode.addListener(onFocusChanged);
      if (_idController.text.isEmpty) {
        WidgetsBinding.instance.addPostFrameCallback((_) async {
-@@ -240,6 +425,7 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -240,6 +431,7 @@ class _ConnectionPageState extends State<ConnectionPage>
    void dispose() {
      _idController.dispose();
      windowManager.removeListener(this);
@@ -322,7 +346,7 @@ index 5570886..d3a678c 100644
      _allPeersLoader.clear();
      _idFocusNode.removeListener(onFocusChanged);
      _idFocusNode.dispose();
-@@ -309,14 +495,39 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -309,14 +501,39 @@ class _ConnectionPageState extends State<ConnectionPage>
          Expanded(
              child: Column(
            children: [
@@ -368,7 +392,7 @@ index 5570886..d3a678c 100644
            ],
          ).paddingOnly(left: 12.0)),
          if (!isOutgoingOnly) const Divider(height: 1),
-@@ -345,14 +556,14 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -345,14 +562,14 @@ class _ConnectionPageState extends State<ConnectionPage>
    Widget _buildRemoteIDTextField(BuildContext context) {
      var w = Container(
        width: 320 + 20 * 2,
@@ -386,7 +410,7 @@ index 5570886..d3a678c 100644
                children: [
                  Expanded(
 diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
-index 9fe82c1..b53031a 100644
+index 9fe82c1..4119bec 100644
 --- a/flutter/lib/desktop/pages/desktop_home_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_home_page.dart
 @@ -32,7 +32,7 @@ class DesktopHomePage extends StatefulWidget {
@@ -820,7 +844,51 @@ index 9fe82c1..b53031a 100644
            }
  
            return ColoredBox(
-@@ -1464,3 +1237,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
+@@ -547,6 +320,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+     );
+   }
+ 
++  InputDecoration accessField(BuildContext context) {
++    final theme = Theme.of(context);
++    final outline = OutlineInputBorder(borderRadius: BorderRadius.circular(14),
++        borderSide: BorderSide(color: theme.dividerColor));
++    return InputDecoration(filled: true, isDense: true,
++        fillColor: theme.colorScheme.surface,
++        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
++        border: outline, enabledBorder: outline,
++        focusedBorder: outline.copyWith(borderSide: const BorderSide(color: Color(0xFF078487))));
++  }
++
+   buildIDBoard(BuildContext context) {
+     final model = gFFI.serverModel;
+     return Container(
+@@ -598,10 +382,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                         textDirection: TextDirection.ltr,
+                         textAlign: TextAlign.left,
+                         readOnly: true,
+-                        decoration: InputDecoration(
+-                          border: InputBorder.none,
+-                          contentPadding: EdgeInsets.only(top: 10, bottom: 10),
+-                        ),
++                        decoration: accessField(context),
+                         style: TextStyle(
+                           fontSize: 22,
+                         ),
+@@ -695,11 +476,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+                           child: TextFormField(
+                             controller: model.serverPasswd,
+                             readOnly: true,
+-                            decoration: InputDecoration(
+-                              border: InputBorder.none,
+-                              contentPadding:
+-                                  EdgeInsets.only(top: 14, bottom: 10),
+-                            ),
++                            textDirection: showOneTime ? TextDirection.ltr : null,
++                            decoration: accessField(context),
+                             style: TextStyle(fontSize: 15),
+                           ).workaroundFreezeLinuxMint(),
+                         ),
+@@ -1464,3 +1242,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
      );
    });
  }
@@ -856,7 +924,7 @@ index 9fe82c1..b53031a 100644
 +  bool shouldRepaint(_TileBorder oldDelegate) => false;
 +}
 diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
-index 846e68b..5b22ce7 100644
+index 846e68b..5bc1472 100644
 --- a/flutter/lib/desktop/pages/desktop_setting_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
 @@ -36,7 +36,7 @@ const double _kRadioLeftMargin = 10;
@@ -937,7 +1005,7 @@ index 846e68b..5b22ce7 100644
        style: const TextStyle(
          color: _accentColor,
          fontSize: _kTitleFontSize,
-@@ -2508,97 +2532,26 @@ class _About extends StatefulWidget {
+@@ -2508,97 +2532,37 @@ class _About extends StatefulWidget {
  class _AboutState extends State<_About> {
    @override
    Widget build(BuildContext context) {
@@ -1043,6 +1111,17 @@ index 846e68b..5b22ce7 100644
 +              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
 +          const SizedBox(height: 18),
 +          const Divider(),
++          const ListTile(leading: Icon(Icons.support_agent),
++              title: Text('پشتیبانی فنی و مشاورهٔ سامانه‌ها'),
++              subtitle: Text('راه‌اندازی و عیب‌یابی فانوس دسک، طراحی سامانه‌های پلاک‌خوان، یکپارچه‌سازی بینایی ماشین و ارزیابی زیرساخت شبکه')),
++          ListTile(title: const Text('تماس با واحد فنی'),
++              subtitle: const SelectableText('09158668960', textDirection: TextDirection.ltr,
++                  textAlign: TextAlign.right),
++              trailing: IconButton(tooltip: 'کپی شماره تماس', icon: const Icon(Icons.copy),
++                onPressed: () async {
++                  await Clipboard.setData(const ClipboardData(text: '09158668960'));
++                  showToast(translate('Copied'));
++                })),
 +          ExpansionTile(title: const Text('حقوق نرم‌افزار'), children: [
 +            const ListTile(title: Text('فانوس دسک'),
 +              subtitle: Text('طراحی و توسعهٔ این نسخه: فناورسازان هوشمند قهستان')),
@@ -1185,6 +1264,149 @@ index 2f0c659..413d4ec 100644
  Terminal=false
  Type=Application
  StartupNotify=true
+diff --git a/src/client.rs b/src/client.rs
+index d3e66e7..c12d97a 100644
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -5297,74 +5297,37 @@ pub mod peer_online {
+     use hbb_common::{
+         anyhow::bail,
+         config::{Config, CONNECT_TIMEOUT, READ_TIMEOUT},
+-        log,
+         rendezvous_proto::*,
+-        sleep,
+         socket_client::connect_tcp,
+         ResultType, Stream,
+     };
+ 
+-    pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
+-        let test = false;
+-        if test {
+-            sleep(1.5).await;
+-            let mut onlines = ids;
+-            let offlines = onlines.drain((onlines.len() / 2)..).collect();
+-            f(onlines, offlines)
+-        } else {
+-            let query_timeout = std::time::Duration::from_millis(3_000);
+-            match query_online_states_(&ids, query_timeout).await {
+-                Ok((onlines, offlines)) => {
+-                    f(onlines, offlines);
+-                }
+-                Err(e) => {
+-                    log::debug!("query onlines, {}", &e);
+-                }
+-            }
+-        }
++    pub async fn query_online_states(ids: &[String]) -> ResultType<(Vec<String>, Vec<String>)> {
++        query_online_states_(ids, std::time::Duration::from_secs(3)).await
+     }
+ 
+     async fn create_online_stream() -> ResultType<Stream> {
+         let (rendezvous_server, _servers, _contained) =
+             crate::get_rendezvous_server(READ_TIMEOUT).await;
+-        let tmp: Vec<&str> = rendezvous_server.split(":").collect();
+-        if tmp.len() != 2 {
+-            bail!("Invalid server address: {}", rendezvous_server);
+-        }
+-        let port: u16 = tmp[1].parse()?;
+-        if port == 0 {
+-            bail!("Invalid server address: {}", rendezvous_server);
+-        }
+-        let online_server = format!("{}:{}", tmp[0], port - 1);
++        let endpoint = hbb_common::socket_client::check_port(
++            rendezvous_server, hbb_common::config::RENDEZVOUS_PORT);
++        let online_server = crate::increase_port(&endpoint, -1);
+         connect_tcp(online_server, CONNECT_TIMEOUT).await
+     }
+ 
+     async fn query_online_states_(
+-        ids: &Vec<String>,
++        ids: &[String],
+         timeout: std::time::Duration,
+     ) -> ResultType<(Vec<String>, Vec<String>)> {
+         let mut msg_out = RendezvousMessage::new();
+         msg_out.set_online_request(OnlineRequest {
+             id: Config::get_id(),
+-            peers: ids.clone(),
++            peers: ids.to_vec(),
+             ..Default::default()
+         });
+ 
+-        let mut socket = match create_online_stream().await {
+-            Ok(s) => s,
+-            Err(e) => {
+-                log::debug!("Failed to create peers online stream, {e}");
+-                return Ok((vec![], ids.clone()));
+-            }
+-        };
+-        // TODO: Use long connections to avoid socket creation
+-        // If we use a Arc<Mutex<Option<FramedStream>>> to hold and reuse the previous socket,
+-        // we may face the following error:
+-        // An established connection was aborted by the software in your host machine. (os error 10053)
+-        if let Err(e) = socket.send(&msg_out).await {
+-            log::debug!("Failed to send peers online states query, {e}");
+-            return Ok((vec![], ids.clone()));
+-        }
++        let mut socket = create_online_stream().await?;
++        socket.send(&msg_out).await?;
+         // Retry for 2 times to get the online response
+         for _ in 0..2 {
+             if let Some(msg_in) =
+@@ -5429,17 +5392,10 @@ pub mod peer_online {
+ 
+         #[tokio::test]
+         async fn test_query_onlines() {
+-            super::query_online_states(
+-                vec![
+-                    "152183996".to_owned(),
+-                    "165782066".to_owned(),
+-                    "155323351".to_owned(),
+-                    "460952777".to_owned(),
+-                ],
+-                |onlines: Vec<String>, offlines: Vec<String>| {
+-                    println!("onlines: {:?}, offlines: {:?}", &onlines, &offlines);
+-                },
+-            )
++            let _ = super::query_online_states(&[
++                "152183996".to_owned(), "165782066".to_owned(),
++                "155323351".to_owned(), "460952777".to_owned(),
++            ])
+             .await;
+         }
+     }
+diff --git a/src/flutter.rs b/src/flutter.rs
+index 35fa8cc..3657693 100644
+--- a/src/flutter.rs
++++ b/src/flutter.rs
+@@ -2359,7 +2359,13 @@ pub(super) mod async_tasks {
+         loop {
+             match rx_onlines.recv() {
+                 Ok(ids) => {
+-                    crate::client::peer_online::query_online_states(ids, handle_query_onlines).await
++                    match crate::client::peer_online::query_online_states(&ids).await {
++                        Ok((online, offline)) => handle_query_onlines(online, offline, Vec::new()),
++                        Err(err) => {
++                            hbb_common::log::debug!("Device status request failed: {}", err);
++                            handle_query_onlines(Vec::new(), Vec::new(), ids);
++                        }
++                    }
+                 }
+                 _ => {
+                     // unreachable!
+@@ -2379,11 +2385,12 @@ pub(super) mod async_tasks {
+         Ok(())
+     }
+ 
+-    fn handle_query_onlines(onlines: Vec<String>, offlines: Vec<String>) {
++    fn handle_query_onlines(onlines: Vec<String>, offlines: Vec<String>, unknown: Vec<String>) {
+         let data = HashMap::from([
+             ("name", "callback_query_onlines".to_owned()),
+             ("onlines", onlines.join(",")),
+             ("offlines", offlines.join(",")),
++            ("unknown", unknown.join(",")),
+         ]);
+         let _res = super::push_global_event(
+             super::APP_TYPE_MAIN,
 diff --git a/src/lang.rs b/src/lang.rs
 index 2042266..c75db69 100644
 --- a/src/lang.rs
