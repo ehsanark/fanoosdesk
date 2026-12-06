@@ -95,7 +95,7 @@ index d45c794..9802041 100644
        (await _buildMenuItems(context))
            .map((e) => e.build(
 diff --git a/flutter/lib/desktop/pages/connection_page.dart b/flutter/lib/desktop/pages/connection_page.dart
-index 5570886..2cbb3ea 100644
+index 5570886..4bbd830 100644
 --- a/flutter/lib/desktop/pages/connection_page.dart
 +++ b/flutter/lib/desktop/pages/connection_page.dart
 @@ -17,6 +17,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
@@ -357,6 +357,23 @@ index 5570886..2cbb3ea 100644
            ],
          ).paddingOnly(left: 12.0)),
          if (!isOutgoingOnly) const Divider(height: 1),
+@@ -345,14 +545,14 @@ class _ConnectionPageState extends State<ConnectionPage>
+   Widget _buildRemoteIDTextField(BuildContext context) {
+     var w = Container(
+       width: 320 + 20 * 2,
+-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
++      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+       decoration: BoxDecoration(
+           borderRadius: const BorderRadius.all(Radius.circular(13)),
+           border: Border.all(color: Theme.of(context).colorScheme.background)),
+       child: Ink(
+         child: Column(
+           children: [
+-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
++
+             Row(
+               children: [
+                 Expanded(
 diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
 index 9fe82c1..329364d 100644
 --- a/flutter/lib/desktop/pages/desktop_home_page.dart
@@ -839,6 +856,34 @@ index 19b3fa9..9e04d09 100644
      toolbarItems.add(_PinMenu(state: widget.state));
      toolbarItems.add(Obx(() {
        final privacyModeState = PrivacyModeState.find(widget.id);
+diff --git a/flutter/lib/desktop/widgets/tabbar_widget.dart b/flutter/lib/desktop/widgets/tabbar_widget.dart
+index 9ef7d38..5d43fef 100644
+--- a/flutter/lib/desktop/widgets/tabbar_widget.dart
++++ b/flutter/lib/desktop/widgets/tabbar_widget.dart
+@@ -633,17 +633,12 @@ class _DesktopTabState extends State<DesktopTab>
+                         )),
+                     Offstage(
+                       offstage: kUseCompatibleUiMode || isMacOS,
+-                      child: Row(children: [
+-                        Offstage(
+-                          offstage: !showLogo,
+-                          child: loadIcon(16),
+-                        ),
+-                        Offstage(
+-                            offstage: !showTitle,
+-                            child: const Text(
+-                              "RustDesk",
+-                              style: TextStyle(fontSize: 13),
+-                            ).marginOnly(left: 2))
++                      child: Row(mainAxisSize: MainAxisSize.min, children: [
++                        if (showLogo || isMainWindow)
++                          Image.asset('assets/icon.png', width: 23, height: 23),
++                        if (showTitle || isMainWindow)
++                          const Padding(padding: EdgeInsets.symmetric(horizontal: 6),
++                            child: Text('فانوس دسک', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
+                       ]).marginOnly(
+                         left: 5,
+                         right: 10,
 diff --git a/flutter/lib/mobile/widgets/dialog.dart b/flutter/lib/mobile/widgets/dialog.dart
 index c1851e4..532b7c2 100644
 --- a/flutter/lib/mobile/widgets/dialog.dart
