@@ -95,7 +95,7 @@ index d45c794..9802041 100644
        (await _buildMenuItems(context))
            .map((e) => e.build(
 diff --git a/flutter/lib/desktop/pages/connection_page.dart b/flutter/lib/desktop/pages/connection_page.dart
-index 5570886..4bbd830 100644
+index 5570886..d3a678c 100644
 --- a/flutter/lib/desktop/pages/connection_page.dart
 +++ b/flutter/lib/desktop/pages/connection_page.dart
 @@ -17,6 +17,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
@@ -116,7 +116,7 @@ index 5570886..4bbd830 100644
  
    @override
    State<ConnectionPage> createState() => _ConnectionPageState();
-@@ -209,6 +211,176 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -209,6 +211,182 @@ class _ConnectionPageState extends State<ConnectionPage>
  
    bool isWindowMinimized = false;
  
@@ -261,9 +261,9 @@ index 5570886..4bbd830 100644
 +                    border: Border.all(color: const Color(0xFFDAA058), width: 2)),
 +                  child: Icon(peer.platform.toLowerCase().contains('android')
 +                      ? Icons.phone_android : Icons.desktop_windows_outlined, color: Colors.white)),
-+                title: Text(label.isEmpty ? 'دستگاه' : label, overflow: TextOverflow.ellipsis),
++                title: Text(label.isEmpty ? 'دستگاه' : label, style: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 15, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
 +                subtitle: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center,
-+                  children: [Text(formatID(peer.id), textDirection: TextDirection.ltr),
++                  children: [Text(formatID(peer.id), textDirection: TextDirection.ltr, style: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13)),
 +                    Text(group), Icon(Icons.circle, size: 10, color: stateColor),
 +                    Text(online == null ? 'در انتظار وضعیت' : online ? 'آنلاین' : 'آفلاین')]),
 +                onTap: () => connect(context, peer.id),
@@ -278,7 +278,13 @@ index 5570886..4bbd830 100644
 +                    final action = await mod_menu.showMenu<String>(context: context,
 +                      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
 +                      items: [
-+                        const mod_menu.PopupMenuItem<String>(value: 'fanoos-group', child: Text('انتخاب گروه دستگاه')),
++                        const mod_menu.PopupMenuItem<String>(value: 'fanoos-group',
++                          child: Row(mainAxisSize: MainAxisSize.min, children: [
++                            Icon(Icons.folder_open, size: 18, color: Color(0xFF148A85)),
++                            SizedBox(width: 8),
++                            Text('انتخاب گروه دستگاه', style: TextStyle(fontFamily: 'Vazirmatn',
++                                color: Color(0xFF148A85), fontWeight: FontWeight.w700)),
++                          ])),
 +                        ...actions,
 +                      ]);
 +                    if (mounted && action == 'fanoos-group') await chooseGroup(peer.id);
@@ -293,7 +299,7 @@ index 5570886..4bbd830 100644
    final AllPeersLoader _allPeersLoader = AllPeersLoader();
  
    // https://github.com/flutter/flutter/issues/157244
-@@ -219,7 +391,14 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -219,7 +397,14 @@ class _ConnectionPageState extends State<ConnectionPage>
    @override
    void initState() {
      super.initState();
@@ -308,7 +314,7 @@ index 5570886..4bbd830 100644
      _idFocusNode.addListener(onFocusChanged);
      if (_idController.text.isEmpty) {
        WidgetsBinding.instance.addPostFrameCallback((_) async {
-@@ -240,6 +419,7 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -240,6 +425,7 @@ class _ConnectionPageState extends State<ConnectionPage>
    void dispose() {
      _idController.dispose();
      windowManager.removeListener(this);
@@ -316,7 +322,7 @@ index 5570886..4bbd830 100644
      _allPeersLoader.clear();
      _idFocusNode.removeListener(onFocusChanged);
      _idFocusNode.dispose();
-@@ -309,14 +489,34 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -309,14 +495,39 @@ class _ConnectionPageState extends State<ConnectionPage>
          Expanded(
              child: Column(
            children: [
@@ -333,16 +339,21 @@ index 5570886..4bbd830 100644
 +                ]);
 +              final identity = widget.identityPanel;
 +              if (identity == null) return form;
-+              if (bounds.maxWidth < 630) {
-+                return Column(children: [
-+                  ExpansionTile(title: const Text('شناسه و دسترسی من'),
-+                    children: [SizedBox(height: 180, child: identity)]),
++              if (bounds.maxWidth < 630 || MediaQuery.sizeOf(context).height < 650) {
++                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++                  TextButton.icon(icon: const Icon(Icons.badge_outlined),
++                    label: const Text('شناسه و رمز این دستگاه'),
++                    onPressed: () => showDialog<void>(context: context,
++                      builder: (dialog) => AlertDialog(
++                        content: SizedBox(width: 330, child: SingleChildScrollView(child: identity)),
++                        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('بستن'))],
++                      ))),
 +                  form,
 +                ]);
 +              }
 +              return Row(children: [
 +                Expanded(flex: 3, child: Padding(padding: const EdgeInsets.all(14), child: form)),
-+                Expanded(flex: 2, child: SizedBox(height: 200, child: identity)),
++                Expanded(flex: 2, child: identity),
 +              ]);
 +            }),
              SizedBox(height: 12),
@@ -357,7 +368,7 @@ index 5570886..4bbd830 100644
            ],
          ).paddingOnly(left: 12.0)),
          if (!isOutgoingOnly) const Divider(height: 1),
-@@ -345,14 +545,14 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -345,14 +556,14 @@ class _ConnectionPageState extends State<ConnectionPage>
    Widget _buildRemoteIDTextField(BuildContext context) {
      var w = Container(
        width: 320 + 20 * 2,
@@ -375,7 +386,7 @@ index 5570886..4bbd830 100644
                children: [
                  Expanded(
 diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
-index 9fe82c1..329364d 100644
+index 9fe82c1..f098e93 100644
 --- a/flutter/lib/desktop/pages/desktop_home_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_home_page.dart
 @@ -32,7 +32,7 @@ class DesktopHomePage extends StatefulWidget {
@@ -398,7 +409,7 @@ index 9fe82c1..329364d 100644
            final canvas =
                dark ? const Color(0xFF0B1220) : const Color(0xFFF9F5EE);
            final surface =
-@@ -99,133 +97,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+@@ -99,324 +97,89 @@ class _DesktopHomePageState extends State<DesktopHomePage>
              );
            }
  
@@ -529,29 +540,88 @@ index 9fe82c1..329364d 100644
 -            );
 -          }
 -
-           final localPanel = panel(
-             SingleChildScrollView(
-               controller: _leftPaneScrollController,
-@@ -244,7 +115,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                           borderRadius: BorderRadius.circular(14),
-                         ),
-                         child: Icon(
+-          final localPanel = panel(
+-            SingleChildScrollView(
+-              controller: _leftPaneScrollController,
+-              padding: const EdgeInsets.all(18),
+-              child: Column(
+-                key: _childKey,
+-                crossAxisAlignment: CrossAxisAlignment.stretch,
+-                children: [
+-                  Row(
+-                    children: [
+-                      Container(
+-                        width: 46,
+-                        height: 46,
+-                        decoration: BoxDecoration(
+-                          color: accent.withOpacity(.12),
+-                          borderRadius: BorderRadius.circular(14),
+-                        ),
+-                        child: Icon(
 -                          Icons.computer_rounded,
-+                          Icons.badge_outlined,
-                           color: accent,
-                           size: 25,
-                         ),
-@@ -272,7 +143,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                     ],
-                   ),
-                   const SizedBox(height: 18),
+-                          color: accent,
+-                          size: 25,
+-                        ),
+-                      ),
+-                      const SizedBox(width: 12),
+-                      Expanded(
+-                        child: Column(
+-                          crossAxisAlignment: CrossAxisAlignment.start,
+-                          children: [
+-                            Text(
+-                              translate('Your Desktop'),
+-                              style: const TextStyle(
+-                                fontSize: 17,
+-                                fontWeight: FontWeight.w800,
+-                              ),
+-                            ),
+-                            const SizedBox(height: 3),
+-                            Text(
+-                              'شناسه و دسترسی این دستگاه',
+-                              style: TextStyle(fontSize: 13, color: muted),
+-                            ),
+-                          ],
+-                        ),
+-                      ),
+-                    ],
+-                  ),
+-                  const SizedBox(height: 18),
 -                  serverCard(),
-                   if (!isOutgoingOnly) ...[
-                     const SizedBox(height: 14),
-                     buildPresetPasswordWarning(),
-@@ -291,132 +161,57 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-             ),
+-                  if (!isOutgoingOnly) ...[
+-                    const SizedBox(height: 14),
+-                    buildPresetPasswordWarning(),
+-                    buildIDBoard(context),
+-                    buildPasswordBoard(context),
+-                  ],
+-                  const SizedBox(height: 8),
+-                  Divider(color: border),
+-                  Padding(
+-                    padding: const EdgeInsets.symmetric(vertical: 8),
+-                    child: OnlineStatusWidget(),
+-                  ),
+-                  Obx(() => buildHelpCards(stateGlobal.updateUrl.value)),
++          final identity = Padding(
++            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
++            child: Column(key: _childKey, mainAxisSize: MainAxisSize.min,
++              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++                Row(children: [
++                  Icon(Icons.badge_outlined, color: accent, size: 20),
++                  const SizedBox(width: 8),
++                  const Expanded(child: Text('دسترسی این دستگاه',
++                      style: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700))),
++                ]),
++                if (!isOutgoingOnly) ...[
++                  buildPresetPasswordWarning(), buildIDBoard(context), buildPasswordBoard(context),
+                 ],
+-              ),
+-            ),
++                if (isIncomingOnly) OnlineStatusWidget(),
++                Obx(() => buildHelpCards(stateGlobal.updateUrl.value)),
++              ]),
            );
++          final localPanel = panel(isIncomingOnly
++              ? SingleChildScrollView(controller: _leftPaneScrollController, child: identity)
++              : identity);
  
 -          final remotePanel = panel(
 -            Column(
@@ -707,18 +777,29 @@ index 9fe82c1..329364d 100644
 +
 +          if (constraints.maxWidth >= 1000) {
 +            return ColoredBox(color: canvas, child: Row(children: [
-+              Container(width: 108, color: const Color(0xFF35241C),
-+                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 6),
++              Container(width: 122, color: const Color(0xFF35241C),
++                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
 +                child: Column(children: [
-+                  Image.asset('assets/icon.png', width: 64, height: 64),
-+                  const Text('فانوس دسک', style: TextStyle(color: Colors.white)),
-+                  const Divider(color: Color(0xFF986442)),
-+                  const Icon(Icons.home_rounded, color: Color(0xFFFF9C41)),
-+                  const Text('میز اتصال', style: TextStyle(color: Colors.white)),
-+                  if (!bind.isDisableSettings()) TextButton(
-+                    onPressed: DesktopTabPage.onAddSetting,
-+                    child: const Text('تنظیمات', style: TextStyle(color: Colors.white))),
++                  Image.asset('assets/icon.png', width: 52, height: 52),
++                  const Text('فانوس دسک', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
++                  const SizedBox(height: 18),
++                  const Divider(height: 1, color: Color(0xFF815F43)),
++                  const SizedBox(height: 22),
++                  Container(width: double.infinity,
++                    padding: const EdgeInsets.symmetric(vertical: 10),
++                    decoration: BoxDecoration(color: const Color(0xFF006D70),
++                        borderRadius: BorderRadius.circular(14)),
++                    child: const Column(children: [
++                      Icon(Icons.home_rounded, color: Colors.white),
++                      SizedBox(height: 4), Text('میز اتصال', style: TextStyle(color: Colors.white)),
++                    ])),
 +                  const Spacer(),
++                  if (!bind.isDisableSettings()) OutlinedButton.icon(
++                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFFE8C8),
++                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10)),
++                    icon: const Icon(Icons.tune, size: 18),
++                    onPressed: DesktopTabPage.onAddSetting, label: const Text('تنظیمات')),
++                  const SizedBox(height: 16),
 +                  const Text('فناورسازان هوشمند قهستان', textAlign: TextAlign.center,
 +                      style: TextStyle(color: Color(0xFFFFD8AB), fontSize: 11)),
 +                ])),
@@ -729,7 +810,7 @@ index 9fe82c1..329364d 100644
            }
  
            return ColoredBox(
-@@ -1464,3 +1259,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
+@@ -1464,3 +1227,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
      );
    });
  }
@@ -765,7 +846,7 @@ index 9fe82c1..329364d 100644
 +  bool shouldRepaint(_TileBorder oldDelegate) => false;
 +}
 diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
-index 846e68b..f9c2fb2 100644
+index 846e68b..454c30d 100644
 --- a/flutter/lib/desktop/pages/desktop_setting_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
 @@ -36,7 +36,7 @@ const double _kRadioLeftMargin = 10;
@@ -786,7 +867,7 @@ index 846e68b..f9c2fb2 100644
              block: videoConnBlock,
            ),
          ),
-@@ -277,16 +277,34 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+@@ -277,16 +277,40 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
        backgroundColor: Theme.of(context).colorScheme.background,
        body: _buildBlock(
          children: <Widget>[
@@ -803,7 +884,11 @@ index 846e68b..f9c2fb2 100644
 +          Container(
 +            width: double.infinity,
 +            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-+            color: const Color(0xFF38271E),
++            margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
++            decoration: BoxDecoration(
++              gradient: const LinearGradient(colors: [Color(0xFF473225), Color(0xFF264D48)]),
++              border: Border.all(color: const Color(0xFFB88C58)),
++              borderRadius: BorderRadius.circular(18)) ,
 +            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 +              Row(children: [
 +                Image.asset('assets/icon.png', width: 32, height: 32),
@@ -818,6 +903,8 @@ index 846e68b..f9c2fb2 100644
 +                  return Padding(padding: const EdgeInsetsDirectional.only(end: 8),
 +                    child: ChoiceChip(
 +                      selected: active, showCheckmark: false,
++                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
++                      side: BorderSide(color: active ? const Color(0xFFF2C885) : const Color(0xFF85745D)),
 +                      backgroundColor: const Color(0xFF513A2D), selectedColor: const Color(0xFF006D70),
 +                      avatar: Icon(active ? tab.selected : tab.unselected, color: Colors.white, size: 17),
 +                      label: Text(translate(tab.label), style: const TextStyle(color: Colors.white)),
@@ -831,7 +918,7 @@ index 846e68b..f9c2fb2 100644
            Expanded(
              child: Container(
                color: Theme.of(context).scaffoldBackgroundColor,
-@@ -305,7 +323,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+@@ -305,7 +329,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
    Widget _header(BuildContext context) {
      final settingsText = Text(
        translate('Settings'),
@@ -840,6 +927,122 @@ index 846e68b..f9c2fb2 100644
        style: const TextStyle(
          color: _accentColor,
          fontSize: _kTitleFontSize,
+@@ -2508,97 +2532,24 @@ class _About extends StatefulWidget {
+ class _AboutState extends State<_About> {
+   @override
+   Widget build(BuildContext context) {
+-    return futureBuilder(future: () async {
+-      final license = await bind.mainGetLicense();
+-      final version = await bind.mainGetVersion();
+-      final buildDate = await bind.mainGetBuildDate();
+-      final fingerprint = await bind.mainGetFingerprint();
+-      final myId = await bind.mainGetMyId();
+-      return {
+-        'license': license,
+-        'version': version,
+-        'buildDate': buildDate,
+-        'fingerprint': fingerprint,
+-        'myId': myId
+-      };
+-    }(), hasData: (data) {
+-      final license = data['license'].toString();
+-      final version = data['version'].toString();
+-      final buildDate = data['buildDate'].toString();
+-      final fingerprint = data['fingerprint'].toString();
+-      final myId = data['myId'].toString();
+-      const linkStyle = TextStyle(decoration: TextDecoration.underline);
+-      final scrollController = ScrollController();
+-      return SingleChildScrollView(
+-        controller: scrollController,
+-        child: _Card(title: translate('About RustDesk'), children: [
+-          Column(
+-            crossAxisAlignment: CrossAxisAlignment.start,
+-            children: [
+-              const SizedBox(
+-                height: 8.0,
+-              ),
+-              SelectionArea(
+-                  child: Text('${translate('Version')}: $version')
+-                      .marginSymmetric(vertical: 4.0)),
+-              SelectionArea(
+-                  child: Text('${translate('Build Date')}: $buildDate')
+-                      .marginSymmetric(vertical: 4.0)),
+-              if (!isWeb)
+-                SelectionArea(
+-                    child: Text('${translate('Fingerprint')}: $fingerprint')
+-                        .marginSymmetric(vertical: 4.0)),
+-              SelectionArea(
+-                  child: Text('${translate('ID')}: $myId')
+-                      .marginSymmetric(vertical: 4.0)),
+-              InkWell(
+-                  onTap: () {
+-                    launchUrlString('https://rustdesk.com/privacy.html');
+-                  },
+-                  child: Text(
+-                    translate('Privacy Statement'),
+-                    style: linkStyle,
+-                  ).marginSymmetric(vertical: 4.0)),
+-              InkWell(
+-                  onTap: () {
+-                    launchUrlString('https://rustdesk.com');
+-                  },
+-                  child: Text(
+-                    translate('Website'),
+-                    style: linkStyle,
+-                  ).marginSymmetric(vertical: 4.0)),
+-              Container(
+-                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
+-                padding:
+-                    const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+-                child: SelectionArea(
+-                    child: Row(
+-                  children: [
+-                    Expanded(
+-                      child: Column(
+-                        crossAxisAlignment: CrossAxisAlignment.start,
+-                        children: [
+-                          Text(
+-                            'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\n$license',
+-                            style: const TextStyle(color: Colors.white),
+-                          ),
+-                          Text(
+-                            translate('Slogan_tip'),
+-                            style: TextStyle(
+-                                fontWeight: FontWeight.w800,
+-                                color: Colors.white),
+-                          )
+-                        ],
+-                      ),
+-                    ),
+-                  ],
+-                )),
+-              ).marginSymmetric(vertical: 4.0)
+-            ],
+-          ).marginOnly(left: _kContentHMargin)
+-        ]),
+-      );
+-    });
++    return SingleChildScrollView(padding: const EdgeInsets.all(20),
++      child: Card(child: Padding(padding: const EdgeInsets.all(24),
++        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++          Image.asset('assets/icon.png', width: 64, height: 64),
++          const SizedBox(height: 10),
++          const Text('فانوس دسک', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
++          const SizedBox(height: 4),
++          const SelectableText('فناورسازان هوشمند قهستان',
++              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
++          const SizedBox(height: 18),
++          const Divider(),
++          FutureBuilder<String>(future: bind.mainGetLicense(), builder: (context, snapshot) =>
++            ExpansionTile(title: const Text('مجوزها و حقوق نرم‌افزار'), children: [
++              Padding(padding: const EdgeInsets.all(12), child: SelectableText(
++                  'RustDesk • Purslane Tech Pte. Ltd.\n${snapshot.data ?? ""}')),
++            ])),
++        ]))));
++
+   }
+ }
+ 
 diff --git a/flutter/lib/desktop/widgets/remote_toolbar.dart b/flutter/lib/desktop/widgets/remote_toolbar.dart
 index 19b3fa9..9e04d09 100644
 --- a/flutter/lib/desktop/widgets/remote_toolbar.dart
