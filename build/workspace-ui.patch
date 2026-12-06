@@ -44,11 +44,79 @@ index c2329d5..4f4538b 100644
    String id2 = id.replaceAll(' ', '');
    String suffix = '';
    if (id2.endsWith(r'\r') || id2.endsWith(r'/r')) {
+diff --git a/flutter/lib/common/widgets/autocomplete.dart b/flutter/lib/common/widgets/autocomplete.dart
+index c08ec04..fc917c0 100644
+--- a/flutter/lib/common/widgets/autocomplete.dart
++++ b/flutter/lib/common/widgets/autocomplete.dart
+@@ -103,6 +103,7 @@ class AllPeersLoader {
+   DateTime _lastQueryOnlineTime = DateTime.fromMillisecondsSinceEpoch(0);
+   Timer? _queryOnlineTimer;
+   List<Peer> _lastQueryOnlineOptions = const [];
++  final Map<String, bool> directoryPresence = {};
+   Set<String> _lastOnlineIds = {};
+   Set<String> _lastOfflineIds = {};
+   final Future<void> Function(List<String> ids) _queryOnlines;
+@@ -199,9 +200,18 @@ class AllPeersLoader {
+     }
+     _lastOnlineIds = _splitPeerIds(evt['onlines']);
+     _lastOfflineIds = _splitPeerIds(evt['offlines']);
++    var presenceChanged = false;
++    for (final online in [false, true]) {
++      for (final id in online ? _lastOnlineIds : _lastOfflineIds) {
++        if (directoryPresence[id] != online) {
++          directoryPresence[id] = online;
++          presenceChanged = true;
++        }
++      }
++    }
+     final peersChanged = _applyLastOnlineState(peers);
+     final optionsChanged = _applyLastOnlineState(_lastQueryOnlineOptions);
+-    if (peersChanged || optionsChanged) {
++    if (presenceChanged || peersChanged || optionsChanged) {
+       _scheduleSetState(() {});
+     }
+   }
+diff --git a/flutter/lib/common/widgets/peer_card.dart b/flutter/lib/common/widgets/peer_card.dart
+index d45c794..9802041 100644
+--- a/flutter/lib/common/widgets/peer_card.dart
++++ b/flutter/lib/common/widgets/peer_card.dart
+@@ -521,11 +521,11 @@ abstract class BasePeerCard extends StatelessWidget {
+       tab: tab,
+       connect: (BuildContext context, String id) =>
+           connectInPeerTab(context, peer, tab),
+-      popupMenuEntryBuilder: _buildPopupMenuEntry,
++      popupMenuEntryBuilder: buildPopupMenuEntry,
+     );
+   }
+ 
+-  Future<List<mod_menu.PopupMenuEntry<String>>> _buildPopupMenuEntry(
++  Future<List<mod_menu.PopupMenuEntry<String>>> buildPopupMenuEntry(
+           BuildContext context) async =>
+       (await _buildMenuItems(context))
+           .map((e) => e.build(
 diff --git a/flutter/lib/desktop/pages/connection_page.dart b/flutter/lib/desktop/pages/connection_page.dart
-index 5570886..f726d4f 100644
+index 5570886..2cbb3ea 100644
 --- a/flutter/lib/desktop/pages/connection_page.dart
 +++ b/flutter/lib/desktop/pages/connection_page.dart
-@@ -209,6 +209,128 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -17,6 +17,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
+ import '../../common.dart';
+ import '../../common/formatter/id_formatter.dart';
+ import '../../common/widgets/peer_tab_page.dart';
++import '../../common/widgets/peer_card.dart' show RecentPeerCard;
+ import '../../common/widgets/autocomplete.dart';
+ import '../../models/platform_model.dart';
+ import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
+@@ -189,7 +190,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
+ 
+ /// Connection page for connecting to a remote peer.
+ class ConnectionPage extends StatefulWidget {
+-  const ConnectionPage({Key? key}) : super(key: key);
++  final Widget? identityPanel;
++  const ConnectionPage({Key? key, this.identityPanel}) : super(key: key);
+ 
+   @override
+   State<ConnectionPage> createState() => _ConnectionPageState();
+@@ -209,6 +211,176 @@ class _ConnectionPageState extends State<ConnectionPage>
  
    bool isWindowMinimized = false;
  
@@ -132,9 +200,35 @@ index 5570886..f726d4f 100644
 +    saveDirectory();
 +  }
 +
++  Timer? presenceTimer;
++  int presenceOffset = 0;
++  void refreshPresence() {
++    final peers = _allPeersLoader.peers.where((p) =>
++        selectedGroup == general || membership[p.id] == selectedGroup).toList();
++    if (peers.isEmpty || showSources) return;
++    if (presenceOffset >= peers.length) presenceOffset = 0;
++    _allPeersLoader.queryOnlines(peers.skip(presenceOffset).take(20));
++    presenceOffset += 20;
++  }
++
++  Future<void> chooseGroup(String id) async {
++    final name = await showDialog<String>(context: context, builder: (dialog) =>
++      SimpleDialog(title: const Text('گروه دستگاه'), children: [
++        for (final name in groups)
++          SimpleDialogOption(onPressed: () => Navigator.pop(dialog, name),
++            child: Text(name)),
++        SimpleDialogOption(onPressed: () => Navigator.pop(dialog, ''),
++            child: const Text('ساخت گروه جدید')),
++      ]));
++    if (!mounted || name == null) return;
++    if (name.isEmpty) { await newGroup(id); return; }
++    setState(() => membership[id] = name);
++    saveDirectory();
++  }
++
 +  Widget directory() {
 +    final devices = _allPeersLoader.peers.where((peer) =>
-+        (membership[peer.id] ?? general) == selectedGroup).toList();
++        selectedGroup == general || membership[peer.id] == selectedGroup).toList();
 +    return Column(children: [
 +      Row(children: [
 +        Expanded(child: DropdownButton<String>(isExpanded: true, value: selectedGroup,
@@ -152,23 +246,45 @@ index 5570886..f726d4f 100644
 +          itemBuilder: (_, index) {
 +            final peer = devices[index];
 +            final label = peer.alias.isEmpty ? peer.hostname : peer.alias;
-+            return ListTile(
-+              leading: const CircleAvatar(backgroundColor: Color(0xFF006D70),
-+                  child: Icon(Icons.badge_outlined, color: Colors.white)),
-+              title: Text(label.isEmpty ? 'دستگاه' : label, overflow: TextOverflow.ellipsis),
-+              subtitle: Text(formatID(peer.id), textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-+              onTap: () => connect(context, peer.id),
-+              trailing: PopupMenuButton<String>(tooltip: 'انتقال به گروه',
-+                itemBuilder: (_) => [
-+                  for (final name in groups)
-+                    PopupMenuItem(value: name, enabled: name != selectedGroup, child: Text(name)),
-+                  const PopupMenuItem(value: '', child: Text('ساخت گروه جدید')),
-+                ],
-+                onSelected: (name) {
-+                  if (name.isEmpty) { newGroup(peer.id); return; }
-+                  setState(() => membership[peer.id] = name);
-+                  saveDirectory();
-+                }),
++            final group = membership[peer.id] ?? general;
++            final online = _allPeersLoader.directoryPresence[peer.id];
++            final stateColor = online == null ? Colors.grey :
++                online ? const Color(0xFF218344) : const Color(0xFFC53A30);
++            return Card(
++              elevation: 0,
++              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
++                  side: BorderSide(color: Theme.of(context).dividerColor)),
++              child: ListTile(
++                leading: Container(width: 42, height: 46, alignment: Alignment.center,
++                  decoration: BoxDecoration(color: const Color(0xFF006D70),
++                    borderRadius: const BorderRadius.vertical(top: Radius.circular(23), bottom: Radius.circular(8)),
++                    border: Border.all(color: const Color(0xFFDAA058), width: 2)),
++                  child: Icon(peer.platform.toLowerCase().contains('android')
++                      ? Icons.phone_android : Icons.desktop_windows_outlined, color: Colors.white)),
++                title: Text(label.isEmpty ? 'دستگاه' : label, overflow: TextOverflow.ellipsis),
++                subtitle: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center,
++                  children: [Text(formatID(peer.id), textDirection: TextDirection.ltr),
++                    Text(group), Icon(Icons.circle, size: 10, color: stateColor),
++                    Text(online == null ? 'در انتظار وضعیت' : online ? 'آنلاین' : 'آفلاین')]),
++                onTap: () => connect(context, peer.id),
++                trailing: Builder(builder: (anchor) => IconButton(
++                  tooltip: 'گزینه‌های دستگاه', icon: const Icon(Icons.more_vert),
++                  onPressed: () async {
++                    final box = anchor.findRenderObject() as RenderBox;
++                    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
++                    final rect = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
++                    final actions = await RecentPeerCard(peer: peer).buildPopupMenuEntry(context);
++                    if (!mounted || !anchor.mounted) return;
++                    final action = await mod_menu.showMenu<String>(context: context,
++                      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
++                      items: [
++                        const mod_menu.PopupMenuItem<String>(value: 'fanoos-group', child: Text('انتخاب گروه دستگاه')),
++                        ...actions,
++                      ]);
++                    if (mounted && action == 'fanoos-group') await chooseGroup(peer.id);
++                  },
++                )),
++              ),
 +            );
 +          })),
 +    ]);
@@ -177,20 +293,58 @@ index 5570886..f726d4f 100644
    final AllPeersLoader _allPeersLoader = AllPeersLoader();
  
    // https://github.com/flutter/flutter/issues/157244
-@@ -219,7 +341,11 @@ class _ConnectionPageState extends State<ConnectionPage>
+@@ -219,7 +391,14 @@ class _ConnectionPageState extends State<ConnectionPage>
    @override
    void initState() {
      super.initState();
 +    restoreDirectory();
      _allPeersLoader.init(setState);
 +    WidgetsBinding.instance.addPostFrameCallback((_) {
-+      if (mounted) _allPeersLoader.getAllPeers();
++      if (mounted) {
++        _allPeersLoader.getAllPeers().then((_) { if (mounted) refreshPresence(); });
++        presenceTimer = Timer.periodic(const Duration(seconds: 6), (_) => refreshPresence());
++      }
 +    });
      _idFocusNode.addListener(onFocusChanged);
      if (_idController.text.isEmpty) {
        WidgetsBinding.instance.addPostFrameCallback((_) async {
-@@ -316,7 +442,12 @@ class _ConnectionPageState extends State<ConnectionPage>
-             ).marginOnly(top: 22),
+@@ -240,6 +419,7 @@ class _ConnectionPageState extends State<ConnectionPage>
+   void dispose() {
+     _idController.dispose();
+     windowManager.removeListener(this);
++    presenceTimer?.cancel();
+     _allPeersLoader.clear();
+     _idFocusNode.removeListener(onFocusChanged);
+     _idFocusNode.dispose();
+@@ -309,14 +489,34 @@ class _ConnectionPageState extends State<ConnectionPage>
+         Expanded(
+             child: Column(
+           children: [
+-            Row(
+-              children: [
+-                Flexible(child: _buildRemoteIDTextField(context)),
+-              ],
+-            ).marginOnly(top: 22),
++            LayoutBuilder(builder: (context, bounds) {
++              final form = Column(mainAxisSize: MainAxisSize.min,
++                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++                  const Text('اتصال به دستگاه', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
++                  const SizedBox(height: 8), _buildRemoteIDTextField(context),
++                ]);
++              final identity = widget.identityPanel;
++              if (identity == null) return form;
++              if (bounds.maxWidth < 630) {
++                return Column(children: [
++                  ExpansionTile(title: const Text('شناسه و دسترسی من'),
++                    children: [SizedBox(height: 180, child: identity)]),
++                  form,
++                ]);
++              }
++              return Row(children: [
++                Expanded(flex: 3, child: Padding(padding: const EdgeInsets.all(14), child: form)),
++                Expanded(flex: 2, child: SizedBox(height: 200, child: identity)),
++              ]);
++            }),
              SizedBox(height: 12),
              Divider().paddingOnly(right: 12),
 -            Expanded(child: PeerTabPage()),
@@ -204,7 +358,7 @@ index 5570886..f726d4f 100644
          ).paddingOnly(left: 12.0)),
          if (!isOutgoingOnly) const Divider(height: 1),
 diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
-index 9fe82c1..c27d79e 100644
+index 9fe82c1..329364d 100644
 --- a/flutter/lib/desktop/pages/desktop_home_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_home_page.dart
 @@ -32,7 +32,7 @@ class DesktopHomePage extends StatefulWidget {
@@ -378,72 +532,162 @@ index 9fe82c1..c27d79e 100644
                    if (!isOutgoingOnly) ...[
                      const SizedBox(height: 14),
                      buildPresetPasswordWarning(),
-@@ -300,7 +170,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                   child: Row(
-                     children: [
-                       Icon(
+@@ -291,132 +161,57 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+             ),
+           );
+ 
+-          final remotePanel = panel(
+-            Column(
+-              crossAxisAlignment: CrossAxisAlignment.stretch,
+-              children: [
+-                Padding(
+-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+-                  child: Row(
+-                    children: [
+-                      Icon(
 -                        Icons.send_to_mobile_rounded,
-+                        Icons.sensor_door_outlined,
-                         color: accent,
-                         size: 22,
-                       ),
-@@ -330,8 +200,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                 begin: Alignment.topLeft,
-                 end: Alignment.bottomRight,
-                 colors: dark
+-                        color: accent,
+-                        size: 22,
+-                      ),
+-                      const SizedBox(width: 10),
+-                      const Expanded(
+-                        child: Text(
+-                          'اتصال به دستگاه دیگر',
+-                          style: TextStyle(
+-                            fontSize: 16,
+-                            fontWeight: FontWeight.w800,
+-                          ),
+-                        ),
+-                      ),
+-                    ],
+-                  ),
+-                ),
+-                Divider(height: 1, color: border),
+-                Expanded(child: buildRightPane(context)),
+-              ],
+-            ),
+-          );
++          final remotePanel = panel(ConnectionPage(
++            identityPanel: isOutgoingOnly ? null : localPanel,
++          ));
+ 
+           final header = Container(
+-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+-            decoration: BoxDecoration(
+-              gradient: LinearGradient(
+-                begin: Alignment.topLeft,
+-                end: Alignment.bottomRight,
+-                colors: dark
 -                    ? const [Color(0xFF481124), Color(0xFFAB390F)]
 -                    : const [Color(0xFF672A20), Color(0xFFAB390F)],
-+                    ? const [Color(0xFF481124), Color(0xFF006D70)]
-+                    : const [Color(0xFF362318), Color(0xFF006D70)],
-               ),
-               borderRadius: BorderRadius.circular(22),
-               boxShadow: const [
-@@ -363,7 +233,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                     crossAxisAlignment: CrossAxisAlignment.start,
-                     children: [
-                       Text(
+-              ),
+-              borderRadius: BorderRadius.circular(22),
+-              boxShadow: const [
+-                BoxShadow(
+-                  color: Color(0x28AB390F),
+-                  blurRadius: 28,
+-                  offset: Offset(0, 10),
+-                ),
+-              ],
+-            ),
+-            child: Row(
+-              children: [
+-                Container(
+-                  width: 48,
+-                  height: 48,
+-                  decoration: BoxDecoration(
+-                    color: Colors.white.withOpacity(.12),
+-                    borderRadius: BorderRadius.circular(15),
+-                    border: Border.all(color: Colors.white.withOpacity(.16)),
+-                  ),
+-                  child: Padding(
+-                    padding: const EdgeInsets.all(5),
+-                    child: Image.asset('assets/icon.png'),
+-                  ),
+-                ),
+-                const SizedBox(width: 14),
+-                const Expanded(
+-                  child: Column(
+-                    crossAxisAlignment: CrossAxisAlignment.start,
+-                    children: [
+-                      Text(
 -                        'فانوس دسک',
-+                        'فانوس دسک  |  میز اتصال',
-                         style: TextStyle(
-                           color: Colors.white,
-                           fontSize: 22,
-@@ -372,7 +242,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-                       ),
-                       SizedBox(height: 3),
-                       Text(
+-                        style: TextStyle(
+-                          color: Colors.white,
+-                          fontSize: 22,
+-                          fontWeight: FontWeight.w900,
+-                        ),
+-                      ),
+-                      SizedBox(height: 3),
+-                      Text(
 -                        'FANOOS DESK  •  دسترسی امن از راه دور',
-+                        'فناورسازان هوشمند قهستان',
-                         style: TextStyle(
-                           color: Color(0xFFFFE2A0),
-                           fontSize: 11,
-@@ -400,10 +270,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-           Widget content;
-           if (isIncomingOnly) {
-             content = localPanel;
+-                        style: TextStyle(
+-                          color: Color(0xFFFFE2A0),
+-                          fontSize: 11,
+-                          fontWeight: FontWeight.w500,
+-                        ),
+-                      ),
+-                    ],
+-                  ),
+-                ),
+-                if (!bind.isDisableSettings())
+-                  Tooltip(
+-                    message: translate('Settings'),
+-                    child: IconButton(
+-                      onPressed: DesktopTabPage.onAddSetting,
+-                      icon: const Icon(
+-                        Icons.settings_rounded,
+-                        color: Colors.white,
+-                      ),
+-                    ),
+-                  ),
+-              ],
+-            ),
++            clipBehavior: Clip.antiAlias,
++            decoration: BoxDecoration(color: dark ? const Color(0xFF37281F) : const Color(0xFFFFF1D9),
++                borderRadius: BorderRadius.circular(18),
++                border: Border.all(color: const Color(0xFFC79657))),
++            child: Column(children: [
++              Padding(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
++                child: Row(children: [
++                  Image.asset('assets/icon.png', width: 46, height: 46),
++                  const SizedBox(width: 12),
++                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++                    Text('میز اتصال', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900,
++                        color: dark ? Colors.white : const Color(0xFF382518))),
++                    const Text('فناورسازان هوشمند قهستان', style: TextStyle(fontSize: 12)),
++                  ])),
++                  if (!bind.isDisableSettings()) IconButton(
++                      tooltip: translate('Settings'), onPressed: DesktopTabPage.onAddSetting,
++                      icon: const Icon(Icons.tune)),
++                ])),
++              const SizedBox(width: double.infinity, height: 24,
++                  child: CustomPaint(painter: _TileBorder())),
++            ]),
+           );
+ 
+-          Widget content;
+-          if (isIncomingOnly) {
+-            content = localPanel;
 -          } else if (constraints.maxWidth < 860) {
-+          } else if (isOutgoingOnly) {
-+            content = remotePanel;
-+          } else if (constraints.maxWidth < 760) {
-             content = Column(
-               children: [
+-            content = Column(
+-              children: [
 -                SizedBox(height: 360, child: localPanel),
-+                SizedBox(height: constraints.maxHeight * .28, child: localPanel),
-                 const SizedBox(height: 14),
-                 Expanded(child: remotePanel),
-               ],
-@@ -412,13 +284,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
-             content = Row(
-               crossAxisAlignment: CrossAxisAlignment.stretch,
-               children: [
+-                const SizedBox(height: 14),
+-                Expanded(child: remotePanel),
+-              ],
+-            );
+-          } else {
+-            content = Row(
+-              crossAxisAlignment: CrossAxisAlignment.stretch,
+-              children: [
 -                SizedBox(width: 340, child: localPanel),
 -                const SizedBox(width: 14),
-                 Expanded(child: remotePanel),
-+                const SizedBox(width: 14),
-+                SizedBox(width: 275, child: localPanel),
-               ],
-             );
-           }
- 
+-                Expanded(child: remotePanel),
+-              ],
+-            );
++          final content = isIncomingOnly ? localPanel : remotePanel;
++
 +          if (constraints.maxWidth >= 1000) {
 +            return ColoredBox(color: canvas, child: Row(children: [
 +              Container(width: 108, color: const Color(0xFF35241C),
@@ -461,15 +705,50 @@ index 9fe82c1..c27d79e 100644
 +                  const Text('فناورسازان هوشمند قهستان', textAlign: TextAlign.center,
 +                      style: TextStyle(color: Color(0xFFFFD8AB), fontSize: 11)),
 +                ])),
-+              Expanded(child: Padding(padding: const EdgeInsets.all(16), child: content)),
++              Expanded(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
++                header, const SizedBox(height: 12), Expanded(child: content),
++              ]))),
 +            ]));
-+          }
-+
+           }
+ 
            return ColoredBox(
-             color: canvas,
-             child: Padding(
+@@ -1464,3 +1259,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
+     );
+   });
+ }
++
++/// Repeating turquoise vines and copper petals along the lintel.
++class _TileBorder extends CustomPainter {
++  const _TileBorder();
++  @override
++  void paint(Canvas canvas, Size size) {
++    final vine = Paint()..color = const Color(0xFF007D7C)
++      ..style = PaintingStyle.stroke..strokeWidth = 1.5;
++    final petal = Paint()..color = const Color(0xFFB45123);
++    final leaf = Paint()..color = const Color(0xFF007D7C);
++    final gold = Paint()..color = const Color(0xFFD49D52);
++    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFEFD2));
++    canvas.drawLine(Offset.zero, Offset(size.width, 0), gold);
++    canvas.drawLine(Offset(0, size.height-1), Offset(size.width, size.height-1), gold);
++    for (double x = size.width / 2 % 72 - 72; x < size.width + 36; x += 72) {
++      final path = Path()..moveTo(x, 12)..cubicTo(x+14,-3,x+22,-3,x+36,12)
++        ..cubicTo(x+50,27,x+58,27,x+72,12);
++      canvas.drawPath(path, vine);
++      canvas.save();
++      canvas.translate(x+36,12);
++      for (int i=0; i<8; i++) {
++        canvas.drawOval(const Rect.fromLTWH(-2.2,-10,4.4,8), i.isEven ? petal : leaf);
++        canvas.rotate(0.7853981634);
++      }
++      canvas.drawCircle(Offset.zero, 2.8, gold);
++      canvas.restore();
++    }
++  }
++  @override
++  bool shouldRepaint(_TileBorder oldDelegate) => false;
++}
 diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
-index 846e68b..d278387 100644
+index 846e68b..f9c2fb2 100644
 --- a/flutter/lib/desktop/pages/desktop_setting_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
 @@ -36,7 +36,7 @@ const double _kRadioLeftMargin = 10;
@@ -481,7 +760,61 @@ index 846e68b..d278387 100644
  const String _kSettingPageControllerTag = 'settingPageController';
  const String _kSettingPageTabKeyTag = 'settingPageTabKey';
  
-@@ -305,7 +305,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+@@ -258,7 +258,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+           mask: false,
+           use: canBeBlocked,
+           child: preventMouseKeyBuilder(
+-            child: Row(children: children),
++            child: Column(children: children),
+             block: videoConnBlock,
+           ),
+         ),
+@@ -277,16 +277,34 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
+       backgroundColor: Theme.of(context).colorScheme.background,
+       body: _buildBlock(
+         children: <Widget>[
+-          SizedBox(
+-            width: _kTabWidth,
+-            child: Column(
+-              children: [
+-                _header(context),
+-                Flexible(child: _listView(tabs: _settingTabs())),
+-              ],
+-            ),
+-          ),
+-          const VerticalDivider(width: 1),
++          Container(
++            width: double.infinity,
++            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
++            color: const Color(0xFF38271E),
++            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++              Row(children: [
++                Image.asset('assets/icon.png', width: 32, height: 32),
++                const SizedBox(width: 10),
++                const Text('تنظیمات فانوس دسک', style: TextStyle(color: Color(0xFFFFE9C9),
++                    fontSize: 22, fontWeight: FontWeight.w800)),
++              ]),
++              const SizedBox(height: 8),
++              SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
++                for (final tab in _settingTabs()) Obx(() {
++                  final active = selectedTab.value == tab.key;
++                  return Padding(padding: const EdgeInsetsDirectional.only(end: 8),
++                    child: ChoiceChip(
++                      selected: active, showCheckmark: false,
++                      backgroundColor: const Color(0xFF513A2D), selectedColor: const Color(0xFF006D70),
++                      avatar: Icon(active ? tab.selected : tab.unselected, color: Colors.white, size: 17),
++                      label: Text(translate(tab.label), style: const TextStyle(color: Colors.white)),
++                      onSelected: (_) {
++                        controller.jumpToPage(DesktopSettingPage.tabKeys.indexOf(tab.key));
++                        selectedTab.value = tab.key;
++                      }));
++                }),
++              ])),
++            ])),
+           Expanded(
+             child: Container(
+               color: Theme.of(context).scaffoldBackgroundColor,
+@@ -305,7 +323,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
    Widget _header(BuildContext context) {
      final settingsText = Text(
        translate('Settings'),
