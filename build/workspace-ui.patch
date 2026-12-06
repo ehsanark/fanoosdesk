@@ -386,7 +386,7 @@ index 5570886..d3a678c 100644
                children: [
                  Expanded(
 diff --git a/flutter/lib/desktop/pages/desktop_home_page.dart b/flutter/lib/desktop/pages/desktop_home_page.dart
-index 9fe82c1..f098e93 100644
+index 9fe82c1..b53031a 100644
 --- a/flutter/lib/desktop/pages/desktop_home_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_home_page.dart
 @@ -32,7 +32,7 @@ class DesktopHomePage extends StatefulWidget {
@@ -409,7 +409,7 @@ index 9fe82c1..f098e93 100644
            final canvas =
                dark ? const Color(0xFF0B1220) : const Color(0xFFF9F5EE);
            final surface =
-@@ -99,324 +97,89 @@ class _DesktopHomePageState extends State<DesktopHomePage>
+@@ -99,324 +97,99 @@ class _DesktopHomePageState extends State<DesktopHomePage>
              );
            }
  
@@ -794,11 +794,21 @@ index 9fe82c1..f098e93 100644
 +                      SizedBox(height: 4), Text('میز اتصال', style: TextStyle(color: Colors.white)),
 +                    ])),
 +                  const Spacer(),
-+                  if (!bind.isDisableSettings()) OutlinedButton.icon(
-+                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFFE8C8),
-+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10)),
-+                    icon: const Icon(Icons.tune, size: 18),
-+                    onPressed: DesktopTabPage.onAddSetting, label: const Text('تنظیمات')),
++                  if (!bind.isDisableSettings())
++                    SizedBox(width: double.infinity, child: FilledButton(
++                      style: FilledButton.styleFrom(
++                        backgroundColor: const Color(0xFFFFE8C8),
++                        foregroundColor: const Color(0xFF35241C),
++                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
++                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
++                      onPressed: DesktopTabPage.onAddSetting,
++                      child: const Column(mainAxisSize: MainAxisSize.min, children: [
++                        Icon(Icons.tune, size: 20, color: Color(0xFF35241C)),
++                        SizedBox(height: 4),
++                        Text('تنظیمات', textAlign: TextAlign.center, style: TextStyle(
++                          fontFamily: 'Vazirmatn', color: Color(0xFF35241C),
++                          fontSize: 14, fontWeight: FontWeight.w700)),
++                      ]))),
 +                  const SizedBox(height: 16),
 +                  const Text('فناورسازان هوشمند قهستان', textAlign: TextAlign.center,
 +                      style: TextStyle(color: Color(0xFFFFD8AB), fontSize: 11)),
@@ -810,7 +820,7 @@ index 9fe82c1..f098e93 100644
            }
  
            return ColoredBox(
-@@ -1464,3 +1227,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
+@@ -1464,3 +1237,34 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
      );
    });
  }
@@ -846,7 +856,7 @@ index 9fe82c1..f098e93 100644
 +  bool shouldRepaint(_TileBorder oldDelegate) => false;
 +}
 diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
-index 846e68b..454c30d 100644
+index 846e68b..5b22ce7 100644
 --- a/flutter/lib/desktop/pages/desktop_setting_page.dart
 +++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
 @@ -36,7 +36,7 @@ const double _kRadioLeftMargin = 10;
@@ -927,7 +937,7 @@ index 846e68b..454c30d 100644
        style: const TextStyle(
          color: _accentColor,
          fontSize: _kTitleFontSize,
-@@ -2508,97 +2532,24 @@ class _About extends StatefulWidget {
+@@ -2508,97 +2532,26 @@ class _About extends StatefulWidget {
  class _AboutState extends State<_About> {
    @override
    Widget build(BuildContext context) {
@@ -1033,11 +1043,13 @@ index 846e68b..454c30d 100644
 +              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
 +          const SizedBox(height: 18),
 +          const Divider(),
-+          FutureBuilder<String>(future: bind.mainGetLicense(), builder: (context, snapshot) =>
-+            ExpansionTile(title: const Text('مجوزها و حقوق نرم‌افزار'), children: [
-+              Padding(padding: const EdgeInsets.all(12), child: SelectableText(
-+                  'RustDesk • Purslane Tech Pte. Ltd.\n${snapshot.data ?? ""}')),
-+            ])),
++          ExpansionTile(title: const Text('حقوق نرم‌افزار'), children: [
++            const ListTile(title: Text('فانوس دسک'),
++              subtitle: Text('طراحی و توسعهٔ این نسخه: فناورسازان هوشمند قهستان')),
++            ListTile(title: const Text('مجوز نرم‌افزار • GNU AGPL v3'),
++              trailing: const Icon(Icons.open_in_new),
++              onTap: () => launchUrlString('https://github.com/ehsanark/fanoosdesk/blob/main/LICENSE')),
++          ]),
 +        ]))));
 +
    }
@@ -1173,3 +1185,21 @@ index 2f0c659..413d4ec 100644
  Terminal=false
  Type=Application
  StartupNotify=true
+diff --git a/src/lang.rs b/src/lang.rs
+index 2042266..c75db69 100644
+--- a/src/lang.rs
++++ b/src/lang.rs
+@@ -255,10 +255,11 @@ pub fn translate_locale(name: String, locale: &str) -> String {
+         if let Some(value) = placeholder_value.as_ref() {
+             s = s.replace("{}", &value);
+         }
++        if name.starts_with("upgrade_rustdesk_server_pro") {
++            s = s.replace("RustDesk Server Pro", "Server Pro");
++        }
+         if !crate::is_rustdesk() {
+             if s.contains("RustDesk")
+-                && !name.starts_with("upgrade_rustdesk_server_pro")
+-                && name != "powered_by_me"
+             {
+                 let app_name = crate::get_app_name();
+                 if !app_name.contains("RustDesk") {
